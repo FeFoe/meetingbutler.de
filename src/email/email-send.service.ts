@@ -179,7 +179,7 @@ export class EmailSendService {
       if (d.dietary) detailRows.push(row('Verpflegung', d.dietary, idx++ % 2 === 0));
       if (d.agenda) detailRows.push(row('Agenda', d.agenda, idx++ % 2 === 0));
       if (d.notes) detailRows.push(row('Hinweise', d.notes, idx++ % 2 === 0));
-      if (d.extra) detailRows.push(row('Weitere Infos', d.extra, idx++ % 2 === 0));
+      if (d.extra) detailRows.push(row('Weitere Infos', d.extra, idx % 2 === 0));
     }
 
     const descriptionBlock = event.description && !isCancellation

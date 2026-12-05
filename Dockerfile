@@ -1,4 +1,4 @@
-FROM node:20-slim AS builder
+FROM node:26-slim AS builder
 
 RUN apt-get update && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
 
@@ -9,7 +9,7 @@ COPY package*.json ./
 RUN npm ci
 
 # Copy source
-COPY tsconfig.json nest-cli.json ./
+COPY tsconfig.json nest-cli.json prisma.config.ts ./
 COPY prisma ./prisma
 COPY src ./src
 
@@ -20,7 +20,7 @@ RUN npx prisma generate
 RUN npx nest build
 
 # ── Production image ──────────────────────────────────────────────────────────
-FROM node:20-slim AS runner
+FROM node:26-slim AS runner
 
 RUN apt-get update && apt-get install -y dumb-init openssl wget && rm -rf /var/lib/apt/lists/*
 
