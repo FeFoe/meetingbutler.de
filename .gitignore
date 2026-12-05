@@ -6,3 +6,4 @@ data/uploads/
 .DS_Store
 feature_requests.txt
 .worktrees/
+*.tsbuildinfo

@@ -1,97 +1,91 @@
+# Entspricht dem Betrieb auf dem Server (/opt/meetingbutler, Stand 2026-12-05).
+# Geheimnisse stehen ausschließlich in .env (nicht im Repo); benötigt u. a.
+# POSTGRES_PASSWORD sowie die in CLAUDE.md aufgeführten Mail-/OpenAI-Variablen.
+name: meetingbutler
+networks:
+  default:
+    name: meetingbutler
 services:
   caddy:
-    image: caddy:2-alpine
+    # Gebaut aus Dockerfile.caddy (Caddy mit caddy-ratelimit):
+    #   docker build -f Dockerfile.caddy -t caddy-custom:latest .
+    image: caddy-custom:latest
     container_name: meetingbutler-caddy
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      - "127.0.0.1:8080:80"
     volumes:
+      # Caddyfile wird auf dem Server gepflegt (nicht identisch mit der Vorlage im Repo).
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./public:/srv:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
       - app
 
-  app:
-    image: ghcr.io/fefoe/meetingbutler.de:latest
-    container_name: meetingbutler-app
-    restart: unless-stopped
+  migrate:
+    image: meetingbutler:latest
+    container_name: meetingbutler-migrate
+    restart: "no"
+    entrypoint: ["/bin/sh","-c"]
+    command:
+      - "node /app/node_modules/prisma/build/index.js migrate deploy"
     environment:
-      NODE_ENV: production
-      PORT: 3000
-      DATABASE_URL: postgresql://meetingbutler:meetingbutler@postgres:5432/meetingbutler
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      MAIL_HOST: ${MAIL_HOST}
-      IMAP_HOST: ${IMAP_HOST}
-      IMAP_PORT: ${IMAP_PORT}
-      IMAP_SECURE: ${IMAP_SECURE}
-      SMTP_HOST: ${SMTP_HOST}
-      SMTP_PORT: ${SMTP_PORT}
-      SMTP_SECURE: ${SMTP_SECURE}
-      IMAP_ADMIN_USER: ${IMAP_ADMIN_USER}
-      IMAP_ADMIN_PASSWORD: ${IMAP_ADMIN_PASSWORD}
-      SMTP_ADMIN_USER: ${SMTP_ADMIN_USER}
-      SMTP_ADMIN_PASSWORD: ${SMTP_ADMIN_PASSWORD}
-      IMAP_MEETINGS_USER: ${IMAP_MEETINGS_USER}
-      IMAP_MEETINGS_PASSWORD: ${IMAP_MEETINGS_PASSWORD}
-      SMTP_MEETINGS_USER: ${SMTP_MEETINGS_USER}
-      SMTP_MEETINGS_PASSWORD: ${SMTP_MEETINGS_PASSWORD}
-      ADMIN_EMAIL: ${ADMIN_EMAIL}
-      MEETINGS_EMAIL: ${MEETINGS_EMAIL}
-      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL}
-      DEFAULT_FROM_NAME: ${DEFAULT_FROM_NAME}
-      OPENAI_KEY: ${OPENAI_KEY}
-      ADMIN_DASHBOARD_PASSWORD: ${ADMIN_DASHBOARD_PASSWORD}
-    volumes:
-      - uploads:/app/data/uploads
+      DATABASE_URL: postgresql://meetingbutler:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt in .env}@postgres:5432/meetingbutler
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+
+  app:
+    build: .
+    image: meetingbutler:latest
+    container_name: meetingbutler-app
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://meetingbutler:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt in .env}@postgres:5432/meetingbutler
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    volumes:
+      - uploads:/app/data/uploads
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     container_name: meetingbutler-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: meetingbutler
       POSTGRES_USER: meetingbutler
-      POSTGRES_PASSWORD: meetingbutler
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt in .env}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # Ab PostgreSQL 18 liegt PGDATA versioniert unter /var/lib/postgresql.
+      - pgdata19:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U meetingbutler -d meetingbutler"]
+      test: ["CMD-SHELL","pg_isready -U meetingbutler -d meetingbutler"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   redis:
-    image: redis:7-alpine
+    image: redis:alpine
     container_name: meetingbutler-redis
     restart: unless-stopped
-    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
-    volumes:
-      - redisdata:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD","redis-cli","ping"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  watchtower:
-    image: containrrr/watchtower
-    container_name: meetingbutler-watchtower
-    restart: unless-stopped
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    command: --cleanup --interval 300 meetingbutler-app
-
 volumes:
+  # pgdata: Volume der früheren PostgreSQL-16-Instanz (Rückweg), nicht mehr eingebunden.
   pgdata:
-  redisdata:
+  pgdata19:
   uploads:
   caddy_data:
   caddy_config:
